@@ -17,7 +17,8 @@ import {
   Wallet,
   CheckCircle2,
   AlertCircle,
-  Database
+  Database,
+  ShieldCheck
 } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { Card } from '../components/ui/card'
@@ -32,12 +33,14 @@ import { toast } from 'sonner'
 export function Dashboard() {
   const { user } = useAuth()
   const { account, connect, payWithCrypto, loading: web3Loading, getContractBalance, buyGasFromContract } = useWeb3()
-  const [activeTab, setActiveTab] = useState<'overview' | 'keys' | 'history' | 'store' | 'contract'>('overview')
+  const [activeTab, setActiveTab] = useState<'overview' | 'keys' | 'history' | 'store' | 'contract' | 'admin'>('overview')
   const [profile, setProfile] = useState<any>(null)
   const [apiKeys, setApiKeys] = useState<any[]>([])
   const [transactions, setTransactions] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [contractBalance, setContractBalance] = useState("0")
+
+  const isAdmin = user?.email === 'jacxas@gmail.com'
 
   // Fetch data
   useEffect(() => {
@@ -184,6 +187,14 @@ export function Dashboard() {
             active={activeTab === 'contract'} 
             onClick={() => setActiveTab('contract')} 
           />
+          {isAdmin && (
+            <SidebarItem 
+              icon={<ShieldCheck className="w-5 h-5 text-amber-500" />} 
+              label="Admin Panel" 
+              active={activeTab === 'admin'} 
+              onClick={() => setActiveTab('admin')} 
+            />
+          )}
         </nav>
 
         <div className="p-4 border-t border-white/5 space-y-4">
@@ -496,6 +507,10 @@ export function Dashboard() {
                 </Card>
               </motion.div>
             )}
+
+            {activeTab === 'admin' && isAdmin && (
+              <AdminPanelView />
+            )}
           </AnimatePresence>
         </div>
       </main>
@@ -590,5 +605,91 @@ function StorePlanCard({ plan, onPurchase, loading }: { plan: any, onPurchase: (
         Pay with {selectedToken.symbol}
       </Button>
     </Card>
+  )
+}
+
+function AdminPanelView() {
+  const [users, setUsers] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    const fetchUsers = async () => {
+      try {
+        const userList = await blink.db.user_profiles.list()
+        setUsers(userList)
+      } catch (err) {
+        console.error(err)
+      } finally {
+        setLoading(false)
+      }
+    }
+    fetchUsers()
+  }, [])
+
+  const handleUpdateCredits = async (userId: string, currentCredits: number) => {
+    try {
+      const amount = prompt('Enter new credit balance:', currentCredits.toString())
+      if (amount === null) return
+      
+      const newCredits = parseInt(amount)
+      if (isNaN(newCredits)) return
+
+      await blink.db.user_profiles.update(userId, { credits: newCredits })
+      setUsers(users.map(u => u.id === userId ? { ...u, credits: newCredits } : u))
+      toast.success('Credits updated successfully')
+    } catch (err) {
+      toast.error('Failed to update credits')
+    }
+  }
+
+  return (
+    <motion.div
+      key="admin"
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -10 }}
+      className="space-y-8"
+    >
+      <div>
+        <h3 className="text-2xl font-bold">Admin Management</h3>
+        <p className="text-muted-foreground text-sm">Overview of all users and credit balances.</p>
+      </div>
+
+      <Card className="border-white/5 bg-card/50 overflow-hidden">
+        <table className="w-full text-left">
+          <thead className="bg-white/5 border-b border-white/5">
+            <tr>
+              <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase">User ID</th>
+              <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase">Plan</th>
+              <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase">Credits</th>
+              <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-white/5">
+            {users.map((u) => (
+              <tr key={u.id} className="hover:bg-white/2 transition-colors">
+                <td className="px-6 py-4 text-sm font-mono truncate max-w-[200px]">{u.userId}</td>
+                <td className="px-6 py-4 text-sm capitalize">
+                  <Badge variant="outline" className={u.plan === 'pro' ? 'text-primary border-primary/20' : ''}>
+                    {u.plan}
+                  </Badge>
+                </td>
+                <td className="px-6 py-4 text-sm font-bold">{u.credits.toLocaleString()}</td>
+                <td className="px-6 py-4 text-sm text-right">
+                  <Button variant="ghost" size="sm" onClick={() => handleUpdateCredits(u.id, u.credits)}>
+                    Edit Credits
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {users.length === 0 && !loading && (
+          <div className="p-20 text-center text-muted-foreground">
+            No users found.
+          </div>
+        )}
+      </Card>
+    </motion.div>
   )
 }
