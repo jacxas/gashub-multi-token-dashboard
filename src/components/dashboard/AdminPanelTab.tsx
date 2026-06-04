@@ -13,8 +13,21 @@ export function AdminPanelTab() {
   useEffect(() => {
     const fetchUsers = async () => {
       try {
-        const userList = await blink.db.user_profiles.list()
-        setUsers(userList)
+        const [profiles, userAuths] = await Promise.all([
+          blink.db.user_profiles.list(),
+          blink.db.users.list()
+        ])
+        
+        // Map emails to profiles
+        const mappedUsers = profiles.map((profile: any) => {
+          const auth = userAuths.find((u: any) => u.id === profile.userId)
+          return {
+            ...profile,
+            email: auth?.email || 'N/A'
+          }
+        })
+        
+        setUsers(mappedUsers)
       } catch (err) {
         console.error(err)
       } finally {
@@ -57,7 +70,7 @@ export function AdminPanelTab() {
         <table className="w-full text-left">
           <thead className="bg-white/5 border-b border-white/5">
             <tr>
-              <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase">User ID</th>
+              <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase">Email / User ID</th>
               <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase">Plan</th>
               <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase">Credits</th>
               <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-right">Actions</th>
@@ -66,7 +79,10 @@ export function AdminPanelTab() {
           <tbody className="divide-y divide-white/5">
             {users.map((u) => (
               <tr key={u.id} className="hover:bg-white/2 transition-colors">
-                <td className="px-6 py-4 text-sm font-mono truncate max-w-[200px]">{u.userId}</td>
+                <td className="px-6 py-4 text-sm">
+                  <div className="font-medium text-foreground">{u.email}</div>
+                  <div className="text-xs font-mono text-muted-foreground truncate max-w-[200px]">{u.userId}</div>
+                </td>
                 <td className="px-6 py-4 text-sm capitalize">
                   <Badge variant="outline" className={u.plan === 'pro' ? 'text-primary border-primary/20' : ''}>
                     {u.plan}
