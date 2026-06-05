@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react'
+import React, { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Button } from '../ui/button'
 import { Card } from '../ui/card'
 import { Badge } from '../ui/badge'
 import { blink } from '../../lib/blink'
 import { toast } from 'sonner'
-import { ChevronDown, ChevronUp, Activity, Database, RefreshCw } from 'lucide-react'
+import { ChevronDown, ChevronUp, Activity, Database, RefreshCw, Settings } from 'lucide-react'
 
 export function AdminPanelTab() {
   const [users, setUsers] = useState<any[]>([])
@@ -151,7 +151,7 @@ export function AdminPanelTab() {
         </div>
         <div className="flex items-center gap-3">
           <Card className="px-4 py-2 bg-white/5 border-white/5 flex items-center gap-2">
-            <span className="text-[10px] text-muted-foreground uppercase font-bold">Total Users</span>
+            <span className="text-[10px] text-muted-foreground uppercase font-bold">Total dApps</span>
             <span className="text-lg font-bold text-primary">{users.length}</span>
           </Card>
           <Card className="px-4 py-2 bg-white/5 border-white/5 flex items-center gap-2">
@@ -178,7 +178,7 @@ export function AdminPanelTab() {
             </thead>
             <tbody className="divide-y divide-white/5">
               {users.map((u) => (
-                <key key={u.id}>
+                <React.Fragment key={u.id}>
                   <tr className="hover:bg-white/2 transition-colors cursor-pointer" onClick={() => toggleUser(u.id)}>
                     <td className="px-6 py-4">
                       {expandedUsers.has(u.id) ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -280,7 +280,7 @@ export function AdminPanelTab() {
                       </motion.tr>
                     )}
                   </AnimatePresence>
-                </key>
+                </React.Fragment>
               ))}
             </tbody>
           </table>

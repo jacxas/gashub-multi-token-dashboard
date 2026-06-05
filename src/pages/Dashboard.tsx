@@ -20,7 +20,7 @@ import { RECIPIENT_WALLET } from '../lib/constants'
 
 export function Dashboard() {
   const { user } = useAuth()
-  const { account, connect, payWithCrypto, loading: web3Loading, getContractBalance, buyGasFromContract, verifyTransaction } = useWeb3()
+  const { account, chainId, connect, payWithCrypto, loading: web3Loading, getContractBalance, buyGasFromContract, verifyTransaction } = useWeb3()
   const [activeTab, setActiveTab] = useState<'overview' | 'keys' | 'history' | 'store' | 'contract' | 'admin'>('overview')
   const [profile, setProfile] = useState<any>(null)
   const [apiKeys, setApiKeys] = useState<any[]>([])
