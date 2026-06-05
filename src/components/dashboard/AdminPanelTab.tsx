@@ -96,6 +96,30 @@ export function AdminPanelTab() {
     }
   }
 
+  const handleUpdateKeyLimit = async (keyId: string, currentLimit: number) => {
+    try {
+      const amount = prompt('Enter new credit limit for this key:', currentLimit.toString())
+      if (amount === null) return
+      
+      const newLimit = parseInt(amount)
+      if (isNaN(newLimit)) return
+
+      await blink.db.api_keys.update(keyId, { creditLimit: newLimit })
+      
+      // Update local state
+      setUsers(users.map(u => ({
+        ...u,
+        apiKeys: u.apiKeys.map((k: any) => 
+          k.id === keyId ? { ...k, creditLimit: newLimit } : k
+        )
+      })))
+      
+      toast.success('Key limit updated successfully')
+    } catch (err) {
+      toast.error('Failed to update key limit')
+    }
+  }
+
   const handleUpdateCredits = async (userId: string, currentCredits: number) => {
     try {
       const amount = prompt('Enter new credit balance:', currentCredits.toString())
@@ -200,6 +224,24 @@ export function AdminPanelTab() {
                                       <div className="p-2 rounded-lg bg-white/5">
                                         <div className="text-[10px] text-muted-foreground uppercase">Credits Used</div>
                                         <div className="text-sm font-bold text-amber-500">{key.creditsConsumed || 0}</div>
+                                      </div>
+                                      <div className="p-2 rounded-lg bg-white/5 col-span-2">
+                                        <div className="flex items-center justify-between">
+                                          <div>
+                                            <div className="text-[10px] text-muted-foreground uppercase">Remaining Credits</div>
+                                            <div className="text-sm font-bold text-primary">
+                                              {(key.creditLimit || 0) - (key.creditsConsumed || 0)}
+                                            </div>
+                                          </div>
+                                          <Button 
+                                            variant="ghost" 
+                                            size="icon" 
+                                            className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                                            onClick={() => handleUpdateKeyLimit(key.id, key.creditLimit || 0)}
+                                          >
+                                            <Settings className="w-3 h-3" />
+                                          </Button>
+                                        </div>
                                       </div>
                                     </div>
                                     <Button 
