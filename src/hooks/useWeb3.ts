@@ -88,26 +88,25 @@ export function useWeb3() {
       const mockPrice = token.symbol === 'ETH' ? 3000 : 1 // Simulation
       const tokenAmount = amountUsd / mockPrice
       
+      let txResponse;
       if (token.isNative) {
-        const tx = await signer.sendTransaction({
+        txResponse = await signer.sendTransaction({
           to: RECIPIENT_WALLET,
           value: ethers.parseEther(tokenAmount.toFixed(18))
         })
-        await tx.wait()
       } else {
         // ERC20 payment
         const abi = ["function transfer(address to, uint256 amount) returns (bool)"]
         const contract = new ethers.Contract(token.address!, abi, signer)
-        const tx = await contract.transfer(RECIPIENT_WALLET, ethers.parseUnits(tokenAmount.toString(), token.decimals))
-        await tx.wait()
+        txResponse = await contract.transfer(RECIPIENT_WALLET, ethers.parseUnits(tokenAmount.toString(), token.decimals))
       }
 
-      toast.success('Payment successful!')
-      return true
+      toast.success('Payment initiated!')
+      return txResponse.hash
     } catch (error: any) {
       console.error(error)
       toast.error(error.message || 'Payment failed')
-      return false
+      return null
     } finally {
       setLoading(false)
     }
@@ -124,7 +123,45 @@ export function useWeb3() {
     }
   }, [])
 
-  return { account, chainId, loading, connect, disconnect, payWithCrypto, getContractBalance, buyGasFromContract }
+  const verifyTransaction = useCallback(async (txHash: string, expectedRecipient: string, expectedValueEth: string) => {
+    if (!window.ethereum) return { success: false, error: 'No wallet found' }
+
+    try {
+      setLoading(true)
+      const provider = new ethers.BrowserProvider(window.ethereum)
+      
+      // Wait for 1 confirmation
+      const receipt = await provider.waitForTransaction(txHash, 1)
+      if (!receipt || receipt.status === 0) {
+        return { success: false, error: 'Transaction failed' }
+      }
+
+      // Check recipient and value
+      const tx = await provider.getTransaction(txHash)
+      if (!tx) return { success: false, error: 'Transaction not found' }
+
+      const actualRecipient = tx.to?.toLowerCase()
+      const actualValue = ethers.formatEther(tx.value)
+
+      if (actualRecipient !== expectedRecipient.toLowerCase()) {
+        return { success: false, error: 'Invalid recipient' }
+      }
+
+      // Allow a small margin for rounding
+      if (parseFloat(actualValue) < parseFloat(expectedValueEth) * 0.99) {
+        return { success: false, error: 'Insufficient amount sent' }
+      }
+
+      return { success: true, tx }
+    } catch (error: any) {
+      console.error(error)
+      return { success: false, error: error.message || 'Verification failed' }
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  return { account, chainId, loading, connect, disconnect, payWithCrypto, getContractBalance, buyGasFromContract, verifyTransaction }
 }
 
 declare global {

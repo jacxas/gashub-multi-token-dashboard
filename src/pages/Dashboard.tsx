@@ -15,16 +15,24 @@ import { TransactionsTab } from '../components/dashboard/TransactionsTab'
 import { StoreTab } from '../components/dashboard/StoreTab'
 import { ContractTab } from '../components/dashboard/ContractTab'
 import { AdminPanelTab } from '../components/dashboard/AdminPanelTab'
+import { VerificationStatus } from '../components/dashboard/VerificationStatus'
+import { RECIPIENT_WALLET } from '../lib/constants'
 
 export function Dashboard() {
   const { user } = useAuth()
-  const { account, connect, payWithCrypto, loading: web3Loading, getContractBalance, buyGasFromContract } = useWeb3()
+  const { account, connect, payWithCrypto, loading: web3Loading, getContractBalance, buyGasFromContract, verifyTransaction } = useWeb3()
   const [activeTab, setActiveTab] = useState<'overview' | 'keys' | 'history' | 'store' | 'contract' | 'admin'>('overview')
   const [profile, setProfile] = useState<any>(null)
   const [apiKeys, setApiKeys] = useState<any[]>([])
   const [transactions, setTransactions] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [contractBalance, setContractBalance] = useState("0")
+
+  // Verification state
+  const [verificationStatus, setVerificationStatus] = useState<'pending' | 'verifying' | 'success' | 'error'>('pending')
+  const [currentTxHash, setCurrentTxHash] = useState<string | undefined>()
+  const [currentExplorerUrl, setCurrentExplorerUrl] = useState<string | undefined>()
+  const [verificationError, setVerificationError] = useState<string | undefined>()
 
   const isAdmin = user?.email === 'jacxas@gmail.com'
 
@@ -95,20 +103,40 @@ export function Dashboard() {
   }
 
   const handlePurchase = async (plan: typeof PLANS[0], token: typeof SUPPORTED_TOKENS[0]) => {
-    if (!user) return
-    const success = await payWithCrypto(token, plan.priceUsd)
-    if (success) {
-      try {
-        // Update profile
-        const newCredits = profile.credits + plan.credits
+    if (!user || !account) {
+      toast.error('Please connect your wallet first')
+      return
+    }
+
+    setVerificationStatus('pending')
+    setVerificationError(undefined)
+    setCurrentExplorerUrl(token.explorer)
+
+    try {
+      // 1. Send transaction via MetaMask
+      const txHash = await payWithCrypto(token, plan.priceUsd)
+      if (typeof txHash !== 'string') return // User cancelled or error handled in hook
+
+      setCurrentTxHash(txHash)
+      setVerificationStatus('verifying')
+
+      // 2. Verify on-chain (frontend simulation of backend check)
+      const mockPrice = token.symbol === 'ETH' ? 3000 : 1
+      const tokenAmount = (plan.priceUsd / mockPrice).toString()
+      
+      const verification = await verifyTransaction(txHash, RECIPIENT_WALLET, tokenAmount)
+
+      if (verification.success) {
+        // 3. Update Database (Credit Activation)
+        const newCredits = (profile?.credits || 0) + plan.credits
         const updatedProfile = await blink.db.user_profiles.update(user.id, {
           credits: newCredits,
           plan: plan.id
         })
         setProfile(updatedProfile)
 
-        // Log transaction
-        const tx = await blink.db.transactions.create({
+        // 4. Log transaction
+        const txRecord = await blink.db.transactions.create({
           userId: user.id,
           amountUsd: plan.priceUsd,
           credits: plan.credits,
@@ -116,12 +144,18 @@ export function Dashboard() {
           plan: plan.id,
           createdAt: new Date().toISOString()
         })
-        setTransactions([tx, ...transactions])
-        toast.success(`Success! ${plan.credits} credits added to your account.`)
-        setActiveTab('overview')
-      } catch (err) {
-        toast.error('Payment succeeded but failed to update profile. Contact support.')
+        setTransactions([txRecord, ...transactions])
+        
+        setVerificationStatus('success')
+        toast.success(`Credits activated: ${plan.credits} added!`)
+      } else {
+        setVerificationStatus('error')
+        setVerificationError(verification.error)
       }
+    } catch (err: any) {
+      console.error(err)
+      setVerificationStatus('error')
+      setVerificationError(err.message || 'Payment processing failed')
     }
   }
 
@@ -150,9 +184,21 @@ export function Dashboard() {
         <DashboardHeader 
           activeTab={activeTab} 
           account={account} 
+          chainId={chainId}
           connect={connect} 
           web3Loading={web3Loading} 
         />
+
+        {/* Verification Overlay */}
+        {verificationStatus !== 'pending' && (
+          <VerificationStatus 
+            status={verificationStatus}
+            txHash={currentTxHash}
+            explorerUrl={currentExplorerUrl}
+            error={verificationError}
+            onClose={() => setVerificationStatus('pending')}
+          />
+        )}
 
         {/* Scrollable Area */}
         <div className="flex-1 overflow-y-auto p-8 relative z-30">

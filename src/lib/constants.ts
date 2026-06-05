@@ -1,4 +1,4 @@
-export const RECIPIENT_WALLET = "0xC64d605FcB3F43E83C11a5e99c475E6A460810F4"
+export const RECIPIENT_WALLET = "0xF3F868d96D2A24343F19e921685984D5544e58B6"
 
 export interface Token {
   id: string
@@ -9,17 +9,19 @@ export interface Token {
   address?: string // For ERC20 tokens
   isNative?: boolean
   color: string
+  chain?: string
+  explorer?: string
 }
 
 export const SUPPORTED_TOKENS: Token[] = [
-  { id: 'ethereum', symbol: 'ETH', name: 'Ethereum', icon: '💎', decimals: 18, isNative: true, color: '#627EEA' },
-  { id: 'matic-network', symbol: 'MATIC', name: 'Polygon', icon: '🟣', decimals: 18, isNative: true, color: '#8247E5' },
-  { id: 'usd-coin', symbol: 'USDC', name: 'USD Coin', icon: '💵', decimals: 6, address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', color: '#2775CA' },
-  { id: 'tether', symbol: 'USDT', name: 'Tether', icon: '💰', decimals: 6, address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', color: '#26A17B' },
-  { id: 'dai', symbol: 'DAI', name: 'Dai', icon: '🟡', decimals: 18, address: '0x6B175474E89094C44Da98b954EedeAC495271d0F', color: '#F5AC37' },
-  { id: 'arbitrum', symbol: 'ARB', name: 'Arbitrum', icon: '🔵', decimals: 18, isNative: true, color: '#28A0F0' },
-  { id: 'optimism', symbol: 'OP', name: 'Optimism', icon: '🔴', decimals: 18, isNative: true, color: '#FF0420' },
-  { id: 'binancecoin', symbol: 'BNB', name: 'BNB', icon: '🟡', decimals: 18, isNative: true, color: '#F3BA2F' },
+  { id: 'ethereum', symbol: 'ETH', name: 'Ethereum', icon: '💎', decimals: 18, isNative: true, color: '#627EEA', chain: 'Ethereum', explorer: 'https://etherscan.io' },
+  { id: 'matic-network', symbol: 'MATIC', name: 'Polygon', icon: '🟣', decimals: 18, isNative: true, color: '#8247E5', chain: 'Polygon', explorer: 'https://polygonscan.com' },
+  { id: 'base', symbol: 'ETH', name: 'Base ETH', icon: '🔵', decimals: 18, isNative: true, color: '#0052FF', chain: 'Base', explorer: 'https://basescan.org' },
+  { id: 'usd-coin', symbol: 'USDC', name: 'USD Coin', icon: '💵', decimals: 6, address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', color: '#2775CA', chain: 'Multi', explorer: 'https://etherscan.io' },
+  { id: 'tether', symbol: 'USDT', name: 'Tether', icon: '💰', decimals: 6, address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', color: '#26A17B', chain: 'Multi', explorer: 'https://etherscan.io' },
+  { id: 'dai', symbol: 'DAI', name: 'Dai', icon: '🟡', decimals: 18, address: '0x6B175474E89094C44Da98b954EedeAC495271d0F', color: '#F5AC37', chain: 'Multi', explorer: 'https://etherscan.io' },
+  { id: 'arbitrum', symbol: 'ARB', name: 'Arbitrum', icon: '🔵', decimals: 18, isNative: true, color: '#28A0F0', chain: 'Arbitrum', explorer: 'https://arbiscan.io' },
+  { id: 'optimism', symbol: 'OP', name: 'Optimism', icon: '🔴', decimals: 18, isNative: true, color: '#FF0420', chain: 'Optimism', explorer: 'https://optimistic.etherscan.io' },
 ]
 
 export interface Plan {

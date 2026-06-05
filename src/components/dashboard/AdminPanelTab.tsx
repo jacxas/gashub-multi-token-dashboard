@@ -144,9 +144,23 @@ export function AdminPanelTab() {
       exit={{ opacity: 0, y: -10 }}
       className="space-y-8"
     >
-      <div>
-        <h3 className="text-2xl font-bold">Admin Management</h3>
-        <p className="text-muted-foreground text-sm">Overview of all users, credit balances, and API key usage.</p>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h3 className="text-2xl font-bold">Admin Management</h3>
+          <p className="text-muted-foreground text-sm">Overview of all users, credit balances, and API key usage.</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <Card className="px-4 py-2 bg-white/5 border-white/5 flex items-center gap-2">
+            <span className="text-[10px] text-muted-foreground uppercase font-bold">Total Users</span>
+            <span className="text-lg font-bold text-primary">{users.length}</span>
+          </Card>
+          <Card className="px-4 py-2 bg-white/5 border-white/5 flex items-center gap-2">
+            <span className="text-[10px] text-muted-foreground uppercase font-bold">Total Credits</span>
+            <span className="text-lg font-bold text-amber-500">
+              {users.reduce((acc, u) => acc + (u.credits || 0), 0).toLocaleString()}
+            </span>
+          </Card>
+        </div>
       </div>
 
       <Card className="border-white/5 bg-card/50 overflow-hidden">

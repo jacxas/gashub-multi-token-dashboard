@@ -74,13 +74,20 @@ function StorePlanCard({ plan, onPurchase, loading }: { plan: any, onPurchase: (
               <button
                 key={token.id}
                 onClick={() => setSelectedToken(token)}
-                className={`p-2 rounded-lg border flex flex-col items-center gap-1 transition-all ${
+                className={`p-2 rounded-lg border flex flex-col items-center gap-1 transition-all relative ${
                   selectedToken.id === token.id 
                     ? 'border-primary bg-primary/10' 
                     : 'border-white/5 bg-black/20 hover:border-white/20'
                 }`}
-                title={token.name}
+                title={`${token.name} (${token.chain})`}
               >
+                {token.chain !== 'Multi' && (
+                  <div className="absolute -top-1 -right-1">
+                    <Badge className="text-[8px] px-1 py-0 h-3 bg-primary/20 text-primary border-primary/20">
+                      {token.chain}
+                    </Badge>
+                  </div>
+                )}
                 <span className="text-lg">{token.icon}</span>
                 <span className="text-[10px] font-bold">{token.symbol}</span>
               </button>
