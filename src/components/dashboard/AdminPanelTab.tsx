@@ -15,20 +15,24 @@ export function AdminPanelTab() {
   useEffect(() => {
     const fetchUsers = async () => {
       try {
-        const [profiles, userAuths, apiKeys] = await Promise.all([
+        const [profiles, userAuths, apiKeys, allTransactions] = await Promise.all([
           blink.db.user_profiles.list(),
           blink.db.users.list(),
-          blink.db.api_keys.list()
+          blink.db.api_keys.list(),
+          blink.db.transactions.list()
         ])
         
         // Map emails and API keys to profiles
         const mappedUsers = profiles.map((profile: any) => {
           const auth = userAuths.find((u: any) => u.id === profile.userId)
           const keys = apiKeys.filter((k: any) => k.userId === profile.userId)
+          const userTxs = allTransactions.filter((tx: any) => tx.userId === profile.userId)
+          const totalSpent = userTxs.reduce((acc: number, tx: any) => acc + (tx.amountUsd || 0), 0)
           return {
             ...profile,
             email: auth?.email || 'N/A',
-            apiKeys: keys
+            apiKeys: keys,
+            totalSpent
           }
         })
         
@@ -172,7 +176,9 @@ export function AdminPanelTab() {
                 <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase">Email / User ID</th>
                 <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase">Plan</th>
                 <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-center">Credits</th>
-                <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-center">Total Keys</th>
+                <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-center">Keys</th>
+                <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-center">API Calls</th>
+                <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-center">Spent</th>
                 <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-right">Actions</th>
               </tr>
             </thead>
@@ -196,6 +202,12 @@ export function AdminPanelTab() {
                     <td className="px-6 py-4 text-sm text-center">
                       <Badge variant="secondary" className="bg-white/5">{u.apiKeys.length}</Badge>
                     </td>
+                    <td className="px-6 py-4 text-sm font-mono text-center text-muted-foreground">
+                      {(u.apiKeys.reduce((acc: number, k: any) => acc + (k.callsMade || 0), 0)).toLocaleString()}
+                    </td>
+                    <td className="px-6 py-4 text-sm font-bold text-center">
+                      ${(u.totalSpent || 0).toLocaleString()}
+                    </td>
                     <td className="px-6 py-4 text-sm text-right">
                       <Button variant="ghost" size="sm" onClick={(e) => {
                         e.stopPropagation()
@@ -213,7 +225,7 @@ export function AdminPanelTab() {
                         exit={{ opacity: 0, height: 0 }}
                         className="bg-black/20"
                       >
-                        <td colSpan={6} className="px-6 py-4">
+                        <td colSpan={8} className="px-6 py-4">
                           <div className="space-y-4">
                             <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
                               <Activity className="w-4 h-4" />
