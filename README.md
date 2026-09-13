@@ -57,3 +57,7 @@ The detection happens during the `npm run lint` command, which will:
 - Integrate seamlessly with your development workflow
 
 This prevents runtime CSS issues where Tailwind classes reference undefined CSS variables.
+
+---
+
+Última actualización: 2026-09-13
