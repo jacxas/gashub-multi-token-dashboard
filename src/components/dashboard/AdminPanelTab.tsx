@@ -1,308 +1,208 @@
-import React, { useState, useEffect } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Activity, ArrowDownRight, ArrowUpRight, BadgeCheck, CircleDollarSign, KeyRound, RefreshCw, ShieldCheck, Users } from 'lucide-react'
+import { toast } from 'sonner'
+import { blink } from '../../lib/blink'
+import type { ApiKeysRow, TransactionsRow, UserProfilesRow } from '../../lib/db-types'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Card } from '../ui/card'
-import { Badge } from '../ui/badge'
-import { blink } from '../../lib/blink'
-import { toast } from 'sonner'
-import { ChevronDown, ChevronUp, Activity, Database, RefreshCw, Settings } from 'lucide-react'
 
-export function AdminPanelTab() {
-  const [users, setUsers] = useState<any[]>([])
-  const [expandedUsers, setExpandedUsers] = useState<Set<string>>(new Set())
+type Period = '7d' | '30d' | 'all'
+
+const numberValue = (value: number | string | null | undefined) => Number(value || 0)
+const currency = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value)
+const compactNumber = (value: number) => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+
+function maskKey(value: string) {
+  return value.length > 8 ? `${value.slice(0, 5)}••••••${value.slice(-3)}` : '••••••••'
+}
+
+export function AdminPanelTab({ userId, userEmail }: { userId: string; userEmail: string }) {
+  const [profile, setProfile] = useState<UserProfilesRow | null>(null)
+  const [apiKeys, setApiKeys] = useState<ApiKeysRow[]>([])
+  const [transactions, setTransactions] = useState<TransactionsRow[]>([])
+  const [period, setPeriod] = useState<Period>('30d')
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+
+  const loadAnalytics = useCallback(async (quiet = false) => {
+    if (quiet) setRefreshing(true)
+    else setLoading(true)
+    try {
+      const [profiles, keys, txs] = await Promise.all([
+        blink.db.table<UserProfilesRow>('user_profiles').list({ where: { userId }, limit: 1 }),
+        blink.db.table<ApiKeysRow>('api_keys').list({ where: { userId }, orderBy: { createdAt: 'desc' } }),
+        blink.db.table<TransactionsRow>('transactions').list({ where: { userId }, orderBy: { createdAt: 'desc' } }),
+      ])
+      setProfile(profiles[0] ?? null)
+      setApiKeys(keys)
+      setTransactions(txs)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not load analytics.'
+      toast.error(message)
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }, [userId])
 
   useEffect(() => {
-    const fetchUsers = async () => {
-      try {
-        const [profiles, userAuths, apiKeys, allTransactions] = await Promise.all([
-          blink.db.user_profiles.list(),
-          blink.db.users.list(),
-          blink.db.api_keys.list(),
-          blink.db.transactions.list()
-        ])
-        
-        // Map emails and API keys to profiles
-        const mappedUsers = profiles.map((profile: any) => {
-          const auth = userAuths.find((u: any) => u.id === profile.userId)
-          const keys = apiKeys.filter((k: any) => k.userId === profile.userId)
-          const userTxs = allTransactions.filter((tx: any) => tx.userId === profile.userId)
-          const totalSpent = userTxs.reduce((acc: number, tx: any) => acc + (tx.amountUsd || 0), 0)
-          return {
-            ...profile,
-            email: auth?.email || 'N/A',
-            apiKeys: keys,
-            totalSpent
-          }
+    void loadAnalytics()
+  }, [loadAnalytics])
+
+  const filteredTransactions = useMemo(() => {
+    if (period === 'all') return transactions
+    const days = period === '7d' ? 7 : 30
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
+    return transactions.filter((transaction) => new Date(transaction.createdAt).getTime() >= cutoff)
+  }, [period, transactions])
+
+  const metrics = useMemo(() => {
+    const calls = apiKeys.reduce((sum, key) => sum + numberValue(key.callsMade), 0)
+    const creditsUsed = apiKeys.reduce((sum, key) => sum + numberValue(key.creditsConsumed), 0)
+    const spend = filteredTransactions.reduce((sum, transaction) => sum + numberValue(transaction.amountUsd), 0)
+    const credits = numberValue(profile?.credits)
+    const now = Date.now()
+    const dayMs = 24 * 60 * 60 * 1000
+    const firstTransaction = filteredTransactions.reduce((earliest, transaction) => {
+      const timestamp = new Date(transaction.createdAt).getTime()
+      return Number.isFinite(timestamp) ? Math.min(earliest, timestamp) : earliest
+    }, now)
+    const chartStart = period === 'all' ? firstTransaction : now - (period === '7d' ? 7 : 30) * dayMs
+    const bucketSize = Math.max((now - chartStart) / 7, dayMs / 24)
+    const bars = Array.from({ length: 7 }, (_, index) => {
+      const start = chartStart + index * bucketSize
+      const end = index === 6 ? now + 1 : chartStart + (index + 1) * bucketSize
+      const amount = filteredTransactions
+        .filter((transaction) => {
+          const created = new Date(transaction.createdAt).getTime()
+          return created >= start && created < end
         })
-        
-        setUsers(mappedUsers)
-      } catch (err) {
-        console.error(err)
-      } finally {
-        setLoading(false)
-      }
-    }
-    fetchUsers()
-  }, [])
+        .reduce((sum, transaction) => sum + numberValue(transaction.amountUsd), 0)
+      return { amount, label: new Date(start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) }
+    })
+    return { calls, creditsUsed, spend, credits, bars }
+  }, [apiKeys, filteredTransactions, period, profile])
 
-  const toggleUser = (userId: string) => {
-    const newExpanded = new Set(expandedUsers)
-    if (newExpanded.has(userId)) {
-      newExpanded.delete(userId)
-    } else {
-      newExpanded.add(userId)
-    }
-    setExpandedUsers(newExpanded)
-  }
-
-  const handleSimulateUsage = async (userId: string, keyId: string, currentCalls: number, currentCredits: number) => {
-    try {
-      const newCalls = currentCalls + Math.floor(Math.random() * 10) + 1
-      const creditsToAdd = Math.floor(Math.random() * 50) + 10
-      const newCreditsConsumed = currentCredits + creditsToAdd
-
-      await blink.db.api_keys.update(keyId, { 
-        callsMade: newCalls,
-        creditsConsumed: newCreditsConsumed
-      })
-
-      // Also update user profile total usage for consistency
-      const user = users.find(u => u.id === userId)
-      if (user) {
-        const newUsageTotal = (user.usageTotal || 0) + 1
-        const newProfileCredits = Math.max(0, (user.credits || 0) - creditsToAdd)
-        
-        await blink.db.user_profiles.update(user.id, { 
-          usageTotal: newUsageTotal,
-          credits: newProfileCredits
-        })
-
-        // Update local state
-        setUsers(users.map(u => {
-          if (u.id === userId) {
-            return {
-              ...u,
-              credits: newProfileCredits,
-              usageTotal: newUsageTotal,
-              apiKeys: u.apiKeys.map((k: any) => 
-                k.id === keyId ? { ...k, callsMade: newCalls, creditsConsumed: newCreditsConsumed } : k
-              )
-            }
-          }
-          return u
-        }))
-      }
-      
-      toast.success('Usage simulated successfully')
-    } catch (err) {
-      toast.error('Failed to simulate usage')
-    }
-  }
-
-  const handleUpdateKeyLimit = async (keyId: string, currentLimit: number) => {
-    try {
-      const amount = prompt('Enter new credit limit for this key:', currentLimit.toString())
-      if (amount === null) return
-      
-      const newLimit = parseInt(amount)
-      if (isNaN(newLimit)) return
-
-      await blink.db.api_keys.update(keyId, { creditLimit: newLimit })
-      
-      // Update local state
-      setUsers(users.map(u => ({
-        ...u,
-        apiKeys: u.apiKeys.map((k: any) => 
-          k.id === keyId ? { ...k, creditLimit: newLimit } : k
-        )
-      })))
-      
-      toast.success('Key limit updated successfully')
-    } catch (err) {
-      toast.error('Failed to update key limit')
-    }
-  }
-
-  const handleUpdateCredits = async (userId: string, currentCredits: number) => {
-    try {
-      const amount = prompt('Enter new credit balance:', currentCredits.toString())
-      if (amount === null) return
-      
-      const newCredits = parseInt(amount)
-      if (isNaN(newCredits)) return
-
-      await blink.db.user_profiles.update(userId, { credits: newCredits })
-      setUsers(users.map(u => u.id === userId ? { ...u, credits: newCredits } : u))
-      toast.success('Credits updated successfully')
-    } catch (err) {
-      toast.error('Failed to update credits')
-    }
-  }
+  const maxBar = Math.max(...metrics.bars.map((bar) => bar.amount), 1)
 
   return (
-    <motion.div
-      key="admin"
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -10 }}
-      className="space-y-8"
-    >
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <section className="space-y-6" aria-labelledby="admin-analytics-title">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h3 className="text-2xl font-bold">Admin Management</h3>
-          <p className="text-muted-foreground text-sm">Overview of all users, credit balances, and API key usage.</p>
+          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+            <Activity className="h-3.5 w-3.5" /> Creator workspace
+          </div>
+          <h1 id="admin-analytics-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">Admin analytics</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Live usage and billing activity for your signed-in creator account.</p>
         </div>
-        <div className="flex items-center gap-3">
-          <Card className="px-4 py-2 bg-white/5 border-white/5 flex items-center gap-2">
-            <span className="text-[10px] text-muted-foreground uppercase font-bold">Total dApps</span>
-            <span className="text-lg font-bold text-primary">{users.length}</span>
-          </Card>
-          <Card className="px-4 py-2 bg-white/5 border-white/5 flex items-center gap-2">
-            <span className="text-[10px] text-muted-foreground uppercase font-bold">Total Credits</span>
-            <span className="text-lg font-bold text-amber-500">
-              {users.reduce((acc, u) => acc + (u.credits || 0), 0).toLocaleString()}
-            </span>
-          </Card>
-        </div>
+        <Button variant="outline" className="border-border bg-background" onClick={() => void loadAnalytics(true)} disabled={loading || refreshing}>
+          <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          Refresh data
+        </Button>
       </div>
 
-      <Card className="border-white/5 bg-card/50 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead className="bg-white/5 border-b border-white/5">
-              <tr>
-                <th className="w-10 px-6 py-4"></th>
-                <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase">Email / User ID</th>
-                <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase">Plan</th>
-                <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-center">Credits</th>
-                <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-center">Keys</th>
-                <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-center">API Calls</th>
-                <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-center">Spent</th>
-                <th className="px-6 py-4 text-sm font-semibold text-muted-foreground uppercase text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5">
-              {users.map((u) => (
-                <React.Fragment key={u.id}>
-                  <tr className="hover:bg-white/2 transition-colors cursor-pointer" onClick={() => toggleUser(u.id)}>
-                    <td className="px-6 py-4">
-                      {expandedUsers.has(u.id) ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                    </td>
-                    <td className="px-6 py-4 text-sm">
-                      <div className="font-medium text-foreground">{u.email}</div>
-                      <div className="text-xs font-mono text-muted-foreground truncate max-w-[200px]">{u.userId}</div>
-                    </td>
-                    <td className="px-6 py-4 text-sm capitalize">
-                      <Badge variant="outline" className={u.plan === 'pro' ? 'text-primary border-primary/20' : ''}>
-                        {u.plan}
-                      </Badge>
-                    </td>
-                    <td className="px-6 py-4 text-sm font-bold text-center">{u.credits.toLocaleString()}</td>
-                    <td className="px-6 py-4 text-sm text-center">
-                      <Badge variant="secondary" className="bg-white/5">{u.apiKeys.length}</Badge>
-                    </td>
-                    <td className="px-6 py-4 text-sm font-mono text-center text-muted-foreground">
-                      {(u.apiKeys.reduce((acc: number, k: any) => acc + (k.callsMade || 0), 0)).toLocaleString()}
-                    </td>
-                    <td className="px-6 py-4 text-sm font-bold text-center">
-                      ${(u.totalSpent || 0).toLocaleString()}
-                    </td>
-                    <td className="px-6 py-4 text-sm text-right">
-                      <Button variant="ghost" size="sm" onClick={(e) => {
-                        e.stopPropagation()
-                        handleUpdateCredits(u.id, u.credits)
-                      }}>
-                        Edit Credits
-                      </Button>
-                    </td>
-                  </tr>
-                  <AnimatePresence>
-                    {expandedUsers.has(u.id) && (
-                      <motion.tr
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="bg-black/20"
-                      >
-                        <td colSpan={8} className="px-6 py-4">
-                          <div className="space-y-4">
-                            <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                              <Activity className="w-4 h-4" />
-                              API Key Usage Statistics
-                            </div>
-                            {u.apiKeys.length > 0 ? (
-                              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                                {u.apiKeys.map((key: any) => (
-                                  <div key={key.id} className="p-4 rounded-xl bg-white/5 border border-white/5 space-y-3">
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-xs font-bold text-primary truncate max-w-[150px]">{key.name}</span>
-                                      <Badge className="text-[10px] bg-primary/10 text-primary border-primary/20">Active</Badge>
-                                    </div>
-                                    <div className="text-[10px] font-mono text-muted-foreground bg-black/40 p-1.5 rounded truncate">
-                                      {key.key}
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-2">
-                                      <div className="p-2 rounded-lg bg-white/5">
-                                        <div className="text-[10px] text-muted-foreground uppercase">Calls Made</div>
-                                        <div className="text-sm font-bold">{key.callsMade || 0}</div>
-                                      </div>
-                                      <div className="p-2 rounded-lg bg-white/5">
-                                        <div className="text-[10px] text-muted-foreground uppercase">Credits Used</div>
-                                        <div className="text-sm font-bold text-amber-500">{key.creditsConsumed || 0}</div>
-                                      </div>
-                                      <div className="p-2 rounded-lg bg-white/5 col-span-2">
-                                        <div className="flex items-center justify-between">
-                                          <div>
-                                            <div className="text-[10px] text-muted-foreground uppercase">Remaining Credits</div>
-                                            <div className="text-sm font-bold text-primary">
-                                              {(key.creditLimit || 0) - (key.creditsConsumed || 0)}
-                                            </div>
-                                          </div>
-                                          <Button 
-                                            variant="ghost" 
-                                            size="icon" 
-                                            className="h-6 w-6 text-muted-foreground hover:text-foreground"
-                                            onClick={() => handleUpdateKeyLimit(key.id, key.creditLimit || 0)}
-                                          >
-                                            <Settings className="w-3 h-3" />
-                                          </Button>
-                                        </div>
-                                      </div>
-                                    </div>
-                                    <Button 
-                                      variant="outline" 
-                                      size="sm" 
-                                      className="w-full text-[10px] h-7 border-white/5 hover:bg-primary/10 hover:text-primary transition-all"
-                                      onClick={() => handleSimulateUsage(u.id, key.id, key.callsMade || 0, key.creditsConsumed || 0)}
-                                    >
-                                      <RefreshCw className="w-3 h-3 mr-1" /> Simulate usage
-                                    </Button>
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <div className="text-sm text-muted-foreground italic flex items-center gap-2 py-4">
-                                <Database className="w-4 h-4 opacity-50" />
-                                No API keys generated for this dApp.
-                              </div>
-                            )}
-                          </div>
-                        </td>
-                      </motion.tr>
-                    )}
-                  </AnimatePresence>
-                </React.Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {users.length === 0 && !loading && (
-          <div className="p-20 text-center text-muted-foreground">
-            No users found.
+      <Card className="flex flex-col gap-4 border-primary/15 bg-primary/[0.04] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary"><ShieldCheck className="h-5 w-5" /></div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-semibold">Creator access</p>
+              <Badge variant="outline" className="border-primary/25 text-primary">Current account</Badge>
+            </div>
+            <p className="mt-0.5 truncate text-sm text-muted-foreground">{userEmail}</p>
           </div>
-        )}
+        </div>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground"><BadgeCheck className="h-4 w-4 text-primary" /> Signed-in account</div>
       </Card>
-    </motion.div>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard label="API calls" value={compactNumber(metrics.calls)} detail="Across your keys" icon={<Activity className="h-4 w-4" />} loading={loading} />
+        <MetricCard label="Credits remaining" value={compactNumber(metrics.credits)} detail={`${compactNumber(metrics.creditsUsed)} used across keys`} icon={<CircleDollarSign className="h-4 w-4" />} loading={loading} />
+        <MetricCard label={`Spend · ${periodLabel(period)}`} value={currency(metrics.spend)} detail={`${filteredTransactions.length} recorded purchases`} icon={<ArrowUpRight className="h-4 w-4" />} loading={loading} />
+        <MetricCard label="Active API keys" value={String(apiKeys.length)} detail="Key values are masked" icon={<KeyRound className="h-4 w-4" />} loading={loading} />
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[1.35fr_0.85fr]">
+        <Card className="border-border/70 bg-card/70 p-5 sm:p-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-semibold">Purchase activity</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Recorded transactions grouped over the selected period.</p>
+            </div>
+            <div className="flex rounded-lg border border-border bg-background p-1" aria-label="Analytics period">
+              {(['7d', '30d', 'all'] as const).map((value) => (
+                <button key={value} type="button" onClick={() => setPeriod(value)} className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${period === value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`} aria-pressed={period === value}>
+                  {value === 'all' ? 'All time' : value}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="mt-7 flex h-44 items-end gap-2 border-b border-border/70 pb-2 sm:gap-4" role="img" aria-label={`Purchase activity chart, total ${currency(metrics.spend)}`}>
+            {metrics.bars.map((bar, index) => (
+              <div key={`${bar.label}-${index}`} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2">
+                <span className="text-[10px] font-medium text-muted-foreground">{bar.amount ? currency(bar.amount) : ''}</span>
+                <div className="flex w-full flex-1 items-end rounded-t-md bg-muted/40">
+                  <div className="w-full rounded-t-md bg-primary/80 transition-[height] duration-300" style={{ height: `${bar.amount > 0 ? Math.max((bar.amount / maxBar) * 100, 6) : 2}%` }} />
+                </div>
+                <span className="text-[10px] text-muted-foreground">{bar.label}</span>
+              </div>
+            ))}
+          </div>
+          {!loading && filteredTransactions.length === 0 && <p className="pt-3 text-center text-xs text-muted-foreground">No purchases recorded for this period.</p>}
+        </Card>
+
+        <Card className="border-border/70 bg-card/70 p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div><h2 className="font-semibold">API key usage</h2><p className="mt-1 text-sm text-muted-foreground">Lifetime calls by key</p></div>
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted text-muted-foreground"><Users className="h-4 w-4" /></div>
+          </div>
+          <div className="mt-5 space-y-4">
+            {apiKeys.length ? apiKeys.slice(0, 5).map((key) => {
+              const calls = numberValue(key.callsMade)
+              const share = metrics.calls ? (calls / metrics.calls) * 100 : 0
+              return <div key={key.id}>
+                <div className="mb-1.5 flex items-center justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate font-medium">{key.name || 'Unnamed key'}</span>
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground">{compactNumber(calls)}</span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${share}%` }} /></div>
+                <p className="mt-1 text-[10px] text-muted-foreground">{maskKey(key.key)}</p>
+              </div>
+            }) : !loading ? <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center"><KeyRound className="mx-auto h-5 w-5 text-muted-foreground" /><p className="mt-2 text-sm font-medium">No API keys yet</p><p className="mt-1 text-xs text-muted-foreground">Create a key to start tracking usage.</p></div> : <div className="h-24 animate-pulse rounded-lg bg-muted/50" />}
+            {apiKeys.length > 5 && <p className="text-xs text-muted-foreground">Showing 5 of {apiKeys.length} keys.</p>}
+          </div>
+        </Card>
+      </div>
+
+      <Card className="overflow-hidden border-border/70 bg-card/70">
+        <div className="flex items-center justify-between border-b border-border/70 px-5 py-4 sm:px-6">
+          <div><h2 className="font-semibold">Recent transactions</h2><p className="mt-1 text-sm text-muted-foreground">Latest purchases linked to this account.</p></div>
+          <Badge variant="secondary">{filteredTransactions.length} in range</Badge>
+        </div>
+        {filteredTransactions.length ? <div className="divide-y divide-border/60">
+          {filteredTransactions.slice(0, 5).map((transaction) => <div key={transaction.id} className="flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><ArrowDownRight className="h-4 w-4" /></div>
+              <div className="min-w-0"><p className="truncate text-sm font-medium">{transaction.plan} plan · {transaction.credits} credits</p><p className="text-xs text-muted-foreground">{transaction.token} · {new Date(transaction.createdAt).toLocaleString()}</p></div>
+            </div>
+            <span className="pl-12 text-sm font-semibold sm:pl-0">{currency(numberValue(transaction.amountUsd))}</span>
+          </div>)}
+        </div> : !loading ? <div className="px-5 py-10 text-center text-sm text-muted-foreground">No transactions recorded in this period.</div> : <div className="h-24 animate-pulse bg-muted/30" />}
+      </Card>
+      <p className="flex items-center gap-2 text-xs text-muted-foreground"><ArrowDownRight className="h-3.5 w-3.5" /> Analytics shown here come from this signed-in account’s records.</p>
+    </section>
   )
+}
+
+function MetricCard({ label, value, detail, icon, loading }: { label: string; value: string; detail: string; icon: React.ReactNode; loading: boolean }) {
+  return <Card className="border-border/70 bg-card/70 p-4 transition-colors hover:border-primary/20 sm:p-5">
+    <div className="flex items-center justify-between"><p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p><span className="text-primary">{icon}</span></div>
+    {loading ? <div className="mt-4 h-8 w-24 animate-pulse rounded bg-muted" /> : <p className="mt-3 text-2xl font-semibold tracking-tight">{value}</p>}
+    <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+  </Card>
+}
+
+function periodLabel(period: Period) {
+  return period === 'all' ? 'all time' : period === '7d' ? '7 days' : '30 days'
 }

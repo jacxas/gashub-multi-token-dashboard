@@ -9,7 +9,7 @@ export function useAuth() {
   useEffect(() => {
     const unsubscribe = blink.auth.onAuthStateChanged((state) => {
       setUser(state.user)
-      setLoading(state.isLoading)
+      if (!state.isLoading) setLoading(false)
     })
     return unsubscribe
   }, [])

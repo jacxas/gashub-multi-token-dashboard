@@ -241,7 +241,7 @@ export function Dashboard() {
             )}
 
             {activeTab === 'admin' && isAdmin && (
-              <AdminPanelTab />
+              <AdminPanelTab userId={user.id} userEmail={user.email ?? ''} />
             )}
           </AnimatePresence>
         </div>
